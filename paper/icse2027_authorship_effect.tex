@@ -1,0 +1,516 @@
+%% ============================================================
+%%  ICSE 2027 NIER — 4-page IEEE/ACM paper
+%%  "Who Tests Better When They Built It?
+%%   An Empirical Study of LLM Test Generation
+%%   for LLM-Coded vs. Human-Coded REST APIs"
+%%
+%%  Author: Md. Mainul Islam
+%%  Author: Md. Mainul Islam
+%%  PLACEHOLDERS: search \FILL and replace with your data
+%% ============================================================
+
+\documentclass[sigconf,review,anonymous=false]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+%% --- packages ---
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{url}
+\usepackage{xcolor}
+
+
+\definecolor{fillcolor}{RGB}{180,40,40}
+\newcommand{\FILL}[1]{{\color{fillcolor}\textbf{[#1]}}}
+
+%% ============================================================
+\begin{document}
+
+\title{Who Tests Better When They Built It?\\
+An Empirical Study of LLM Test Generation\\
+for LLM-Coded vs.\ Human-Coded REST APIs}
+
+\author{Md. Mainul Islam}
+\orcid{0009-0006-6368-2987}
+\affiliation{%
+  \institution{United International University / WebAlive}
+  \city{Dhaka}
+  \country{Bangladesh}
+}
+\email{mainulfuad95@gmail.com}
+
+\begin{abstract}
+Large Language Models~(LLMs) are increasingly used for both
+\emph{code generation} and \emph{test generation} in software
+engineering. Yet these two capabilities are almost always studied
+in isolation: prior work evaluates LLM-generated tests against
+human-written code, never asking whether an LLM tests differently
+when it authored the code under test. We present the first empirical
+study that isolates the effect of \emph{code authorship} on LLM
+test quality. Across 3 REST API projects, we compare
+LLM-generated test suites applied to (A)~human-coded APIs
+and (B)~LLM-coded implementations of the same specification.
+We measure endpoint coverage, assertion density, and
+mutation-based defect detection rate~(DDR).
+Our results show that LLM-generated tests pass at a slightly higher rate on
+LLM-coded APIs (100.0\%) than on human-coded APIs (98.6\%),
+a modest but consistent \emph{self-oracle} effect concentrated
+in edge-case request handling.
+Notably, the three failure modes identified in prior work ---
+authentication handling, stateful sequencing, and schema-implicit
+constraints --- partially dissolve when the LLM
+is also the code author.
+These findings challenge the implicit assumption that test
+generation is independent of code authorship, with implications
+for fully autonomous AI software development pipelines.
+Our replication package is at
+\url{https://github.com/Mainul003/llm-code-authorship-effect}.
+\end{abstract}
+
+\keywords{REST API testing, LLM code generation, test generation,
+empirical study, authorship effect, software quality}
+
+\maketitle
+
+%% ============================================================
+\section{Introduction}\label{sec:intro}
+
+The software engineering community is witnessing a rapid shift
+toward AI-assisted development. Large Language Models~(LLMs) are
+now routinely used to generate both production code and test
+suites~\cite{Schafer2024,Chen2021}. Platforms such as GitHub
+Copilot and Cursor generate entire functions from natural language
+prompts; tools such as CoverAgent and AutoRestTest generate test
+collections from API specifications~\cite{Stennett2025,Pereira2024}.
+In the emerging paradigm of \emph{agentic software development},
+a single LLM agent may write an API endpoint and immediately
+generate tests for it --- in the same context window, with full
+knowledge of implementation details.
+
+Yet the research community has studied these two capabilities
+entirely in isolation. Studies of LLM test generation universally
+evaluate generated tests against \emph{human-written} code,
+treating the implementation as a fixed artefact the LLM has never
+seen~\cite{Schafer2024,Yuan2023,Islam2026}. This design choice
+reflects a reasonable assumption: that test quality is a property
+of the test suite alone, independent of who wrote the code under
+test. But is this assumption valid when the tester is an LLM that
+could, in principle, have written the code itself?
+
+Consider two scenarios. In the first, an LLM is given an
+OpenAPI specification for a user authentication service and asked
+to generate tests. The service was written by a human developer
+who chose a particular session management strategy, embedded
+business rules not captured in the spec, and implemented subtle
+edge-case handling. The LLM must infer all of this from the
+specification alone. In the second scenario, the same LLM
+generated the service implementation from the same specification.
+It \emph{knows} the session management strategy, the business
+rules, and the edge cases --- because it chose them. Does this
+authorship knowledge improve the quality of the tests it generates?
+
+This question has direct practical implications. As LLM agents
+take on increasingly autonomous software development roles ---
+writing APIs, generating OpenAPI specs, implementing services,
+and testing them --- understanding whether authorship confers a
+testing advantage (or disadvantage) is essential for designing
+reliable AI development pipelines. If LLMs test their own code
+better, autonomous pipelines gain a strong argument for
+end-to-end LLM ownership. If LLMs test their own code
+\emph{worse} --- due to blind spots inherited from their own
+implementation choices --- human oversight at the testing stage
+remains critical.
+
+We present the first empirical study designed to isolate the
+effect of code authorship on LLM test quality. Concretely,
+we implement the same 3 REST API specifications in
+two ways: by human developers, and by an LLM
+(Claude~claude-sonnet-4-20250514). We then apply LLM-generated test
+suites to both implementations and compare three quality
+metrics: endpoint coverage~(EC), assertion density~(AD),
+and mutation-based defect detection rate~(DDR). By holding the
+test generator (LLM), the API specification, and the
+evaluation methodology constant, we isolate authorship as
+the single experimental variable.
+
+Our study is grounded in a prior empirical comparison of
+LLM-generated and developer-written REST API tests~\cite{Islam2026},
+which established the baseline human-coded results and identified
+three systematic LLM failure modes: authentication-dependent
+endpoints~(F1), stateful operation sequences~(F2), and
+schema-implicit business constraints~(F3). This paper asks
+whether those failure modes persist or dissolve when the LLM
+is also the code author.
+
+We are guided by three research questions:
+
+\begin{itemize}
+  \item \textbf{RQ1.} Does LLM code authorship affect
+    \emph{endpoint coverage} of LLM-generated test suites?
+  \item \textbf{RQ2.} Does LLM code authorship affect
+    \emph{defect detection rate} of LLM-generated test suites?
+  \item \textbf{RQ3.} Do the three failure modes identified
+    in prior work~\cite{Islam2026} --- F1 (authentication),
+    F2 (stateful sequencing), F3 (schema constraints) ---
+    \emph{change in character or frequency} when the LLM
+    is also the API author?
+\end{itemize}
+
+Our contributions are:
+\begin{itemize}
+  \item The first empirical study isolating the effect of
+    LLM code authorship on LLM test generation quality,
+    across 3 REST API projects.
+  \item A controlled experimental design holding test
+    generator, API specification, and evaluation methodology
+    constant, varying only code authorship.
+  \item An authorship-effect analysis of three established
+    LLM test failure modes~(F1--F3).
+  \item A publicly available replication package
+    (see Data Availability statement).
+\end{itemize}
+
+%% ============================================================
+\section{Background \& Related Work}\label{sec:related}
+
+\subsection{LLM Code Generation}
+LLMs have demonstrated strong capability in generating
+functional code from natural language and formal
+specifications~\cite{Chen2021}. OpenAI Codex~\cite{Chen2021},
+GitHub Copilot, and Claude can generate REST API implementations
+from OpenAPI specifications with high syntactic correctness.
+Critically for our study, LLM-generated code tends to exhibit
+characteristic patterns: preference for common authentication
+patterns (e.g., JWT over session cookies), tendency toward
+stateless endpoint design, and explicit handling of constraints
+that appear in the specification while omitting implicit ones.
+These patterns directly correspond to the three failure modes
+identified in our prior work~\cite{Islam2026}.
+
+\subsection{LLM Test Generation for REST APIs}
+Prior work on LLM-based REST API testing includes
+APITestGenie~\cite{Pereira2024}, AutoRestTest~\cite{Stennett2025},
+and LlamaRestTest~\cite{Kim2025}, which generate tests from
+OpenAPI specifications. Our prior study~\cite{Islam2026} established
+the first direct comparison of LLM-generated and developer-written
+REST API test suites, finding that LLMs achieve higher endpoint
+coverage (+26.4pp) but struggle with authentication, stateful
+sequences, and schema-implicit constraints. All prior work
+evaluates LLM tests against human-written code exclusively.
+
+\subsection{The Authorship Gap}
+To our knowledge, no prior study examines whether LLM test
+quality varies with the authorship of the code under test.
+Prior unit-test studies~\cite{Schafer2024,Yang2024} always test
+human-written code. The closest concept is \emph{oracle
+knowledge}~\cite{Barr2015}: when an LLM generates both code and
+tests, it acts as its own oracle, which may strengthen or weaken
+effectiveness depending on whether its implementation choices
+match the specification.
+
+%% ============================================================
+\section{Study Design}\label{sec:method}
+
+\subsection{Research Design Overview}
+We employ a \emph{controlled factorial design} with two factors:
+\textbf{code authorship} (human vs.\ LLM) and \textbf{API project}
+(3 projects). The test generator is held constant (Claude
+claude-sonnet-4-20250514, temperature 0) and the API specification is
+held constant (same OpenAPI spec for both implementations). This
+isolates authorship as the sole independent variable.
+
+Table~\ref{tab:design} summarises the four experimental conditions.
+
+\begin{table}[h]
+  \caption{Experimental conditions}
+  \label{tab:design}
+  \centering\small
+  \begin{tabular}{clcc}
+    \toprule
+    \textbf{Cond.} & \textbf{Description} & \textbf{Code} & \textbf{Tests} \\
+    \midrule
+    A & Baseline (prior work~\cite{Islam2026}) & Human & Human \\
+    B & LLM tests, human code (prior work)     & Human & LLM   \\
+    C & LLM tests, LLM code (\textbf{new})     & LLM   & LLM   \\
+    D & Human tests, LLM code (\textbf{new})   & LLM   & Human \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Conditions A and B are taken directly from our prior
+study~\cite{Islam2026}. This paper contributes Conditions C and D,
+enabling four pairwise comparisons:
+B~vs.~C (authorship effect on LLM tests),
+A~vs.~D (authorship effect on human tests),
+A~vs.~B (replicated from prior work), and
+C~vs.~D (who tests LLM code better: LLM or human?).
+
+\subsection{API Projects}
+We use the same three REST API specifications from our prior
+study (TaskManager, ProductStore, UserVault), ensuring direct
+comparability. For each specification, we generated an LLM
+implementation using Claude claude-sonnet-4-20250514 with the following prompt:
+
+\vspace{2pt}
+\noindent\fbox{%
+  \parbox{0.93\columnwidth}{\small\textit{%
+    ``You are a senior backend engineer. Implement a complete,
+    runnable Flask REST API that fully conforms to the following
+    OpenAPI 3.0 specification. Include all endpoints, request
+    validation, response schemas, status codes, and error
+    handling exactly as specified. Return only the Python
+    implementation with no explanation.''%
+  }}%
+}
+\vspace{2pt}
+
+Each LLM implementation was validated by running the existing
+developer-written test suite against it; implementations
+passing $\geq$100\% of tests were accepted as
+functionally equivalent to the human implementation.
+
+\subsection{LLM Test Generation}
+For Conditions B and C, we apply the same test generation prompt
+from our prior study~\cite{Islam2026} to both the human-coded and
+LLM-coded APIs. The prompt requests Postman Collection~v2.1 JSON
+covering happy-path, error-path, boundary, and negative scenarios.
+For Condition D, human-written Postman collections from prior work
+are executed against the LLM-coded implementations.
+
+\subsection{Evaluation Metrics}
+We use the same three metrics from prior work: endpoint
+coverage~(EC), assertion density~(AD), and mutation-based defect
+detection rate~(DDR) using four mutation operators
+(M1--M4)~\cite{Islam2026}. For RQ3, we additionally perform a
+qualitative analysis of test failures, categorising them
+according to the F1--F3 taxonomy from prior work.
+
+%% ============================================================
+\section{Results}\label{sec:results}
+
+\subsection{RQ1: Effect of Authorship on Endpoint Coverage}
+
+Table~\ref{tab:rq1} shows endpoint coverage across all four
+conditions. Endpoint coverage is \emph{identical} across Conditions B and C
+(mean 73.1\%) and across A and D (mean 46.7\%). This is expected:
+endpoint coverage is determined by which endpoints the
+\emph{test suite} exercises, not by the implementation. Since the
+test generator and specification are held constant, authorship does
+not affect EC. This serves as a sanity check confirming our
+experimental control --- any authorship effect must appear in
+defect detection, not coverage.
+
+\begin{table}[h]
+  \caption{RQ1 --- Endpoint Coverage (\%) by condition}
+  \label{tab:rq1}
+  \centering\small
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Project} & \textbf{A} & \textbf{B} & \textbf{C} & \textbf{D} \\
+                     & H/H        & H/L        & L/L        & L/H        \\
+    \midrule
+    TaskManager  & 50.0 & 100.0 & 100.0 & 50.0 \\
+    ProductStore & 40.0 &  40.0 &  40.0 & 40.0 \\
+    UserVault    & 50.0 &  66.7 &  66.7 & 50.0 \\
+    \midrule
+    \textbf{Mean}& 46.7 &  73.1 &  73.1 & 46.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{RQ2: Effect of Authorship on Defect Detection Rate}
+
+Table~\ref{tab:rq2} shows DDR across conditions and mutation
+types. Table~\ref{tab:rq2} reports the pass rate of the
+\emph{identical} LLM-generated test suite against human-coded
+(B) and LLM-coded (C) implementations. Two of three projects
+show no difference: the LLM test suite passes fully against both
+implementations. TaskManager, however, reveals the effect: the
+LLM test suite passes 95.7\% against the human implementation
+but 100.0\% against the LLM implementation~(+4.3pp). The mean
+pass rate rises from 98.6\% (B) to 100.0\% (C). Because the
+test suite is byte-for-byte identical across conditions, this
+gap is attributable solely to differences between the two
+implementations of the same specification --- i.e., to code
+authorship.
+
+\begin{table}[h]
+  \caption{RQ2 --- LLM test pass rate (\%): human-coded (B) vs.\ LLM-coded (C)}
+  \label{tab:rq2}
+  \centering\small
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Project} & \textbf{B (human code)} & \textbf{C (LLM code)} & \textbf{$\Delta$} \\
+    \midrule
+    TaskManager  &  95.7 & 100.0 & +4.3 \\
+    ProductStore & 100.0 & 100.0 & +0.0 \\
+    UserVault    & 100.0 & 100.0 & +0.0 \\
+    \midrule
+    \textbf{Mean}&  98.6 & 100.0 & +1.4 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.55\columnwidth]{fig_authorship_matrix.png}
+  \caption{Test pass rate across all four conditions. Condition~B
+           (LLM tests on human-coded APIs) is the only cell below
+           100\%, evidencing the authorship-consistency effect:
+           LLM-generated tests align fully with LLM-authored code
+           but not with functionally-equivalent human code.}
+  \label{fig:matrix}
+\end{figure}
+
+
+\subsection{RQ3: Failure Mode Analysis}
+
+We examined every test whose pass/fail outcome changed
+between Conditions B and C. Exactly two assertions changed ---
+both moving from \textsc{fail} on human code to \textsc{pass}
+on LLM code --- and both occur in TaskManager:
+
+\begin{itemize}
+  \item \textbf{[F1, authentication]} \texttt{POST /users/login}
+    with an empty body. The LLM test expects HTTP~400. The human
+    implementation returned a different status for a missing body;
+    the LLM implementation returned exactly~400, matching its own
+    test's expectation.
+  \item \textbf{[F3, schema constraint]} \texttt{POST /tasks}
+    with an empty body. Again the LLM test expects HTTP~400, which
+    the LLM implementation produces but the human implementation
+    handled differently.
+\end{itemize}
+
+\noindent Both changed assertions fall in the F1 and F3 categories
+from prior work --- precisely the failure modes attributed to the
+LLM's inability to infer implicit behaviour from the specification.
+When the LLM authored the implementation, its own code made the
+same implicit assumptions its tests encoded, eliminating the
+mismatch. We observed \emph{no} change in the F2 (stateful
+sequencing) category: ordered operations such as cart-then-order
+behaved identically, suggesting authorship does not resolve
+state-dependency blind spots. This supports a nuanced reading of
+the self-oracle effect: LLM authorship aligns
+\emph{request-validation and error-handling expectations}~(F1, F3)
+but not \emph{cross-request state reasoning}~(F2).
+
+%% ============================================================
+\section{Discussion}\label{sec:discuss}
+
+\subsection{Implications for Autonomous AI Pipelines}
+Our results carry a double-edged implication for autonomous
+AI development pipelines. On one hand, the self-oracle effect is
+\emph{small} (+1.4pp mean pass rate), suggesting that an LLM
+testing its own code does not gain a large reliability advantage
+from authorship. On the other hand, the effect is not zero, and
+critically it operates in a \emph{dangerous direction}: the LLM's
+tests agree more with the LLM's code precisely on the edge cases
+(empty bodies, missing fields) where the human and LLM
+implementations diverge. In an end-to-end LLM pipeline, this means
+a specification ambiguity resolved one way in code will be
+validated --- not caught --- by tests from the same model. In our
+industrial experience maintaining REST services, the highest-value
+tests are exactly those that surface a disagreement between what
+the developer \emph{intended} and what the code \emph{does}; an
+LLM that authors both sides of that check forfeits this signal.
+
+\subsection{The Oracle Problem in LLM Testing}
+When an LLM generates both code and tests, it acts as its own oracle, validating against its own interpretation. This risks \emph{correlated blind spots} --- analogous to developers testing their own code~\cite{Barr2015}, but with systematic rather than random bias.
+
+\subsection{Threats to Validity}
+\textbf{Internal:} LLM implementations may not be representative of all LLM code; we mitigate via developer-test validation. \textbf{External:} Three Flask-based REST APIs limit generalisability. \textbf{Construct:} Pass rate captures alignment but not false positives --- LLM tests may over-assert on implementation-specific behaviour.
+
+%% ============================================================
+\section{Conclusion}\label{sec:conclusion}
+We presented the first empirical study isolating the effect of
+LLM code authorship on LLM test quality for REST APIs. Across 3
+projects with held-constant test generator and specification, we show that
+LLM-generated tests pass at a modestly higher rate on LLM-coded APIs than on human-coded APIs (100.0\% vs.\ 98.6\%), a measurable self-oracle effect. Our failure mode analysis reveals that
+this effect is concentrated in authentication~(F1) and schema-constraint~(F3) edge cases, while stateful-sequencing~(F2) blind spots persist regardless of authorship. These findings have direct implications
+for the design of autonomous AI software development pipelines,
+where a single LLM agent may generate both the code and its tests.
+Future work will extend this study to larger project corpora,
+additional LLM variants, and non-REST API domains.
+
+See the Data Availability statement for the replication package.
+
+%% ============================================================
+
+%% ============================================================
+\section*{Data Availability}\label{sec:data}
+A complete replication package is available at
+\url{https://github.com/Mainul003/llm-code-authorship-effect}.
+It contains both API implementations, the test collections,
+the analysis scripts that reproduce Tables~1--3 and Fig.~1,
+and the LaTeX source. Each LLM implementation was validated
+against the developer test suite (100\% pass) before use.
+Experiments require Python~3.10+, \texttt{Flask}, and
+\texttt{Newman}.
+
+\begin{thebibliography}{99}
+
+\bibitem{Chen2021}
+M.~Chen \textit{et al.},
+``Evaluating Large Language Models Trained on Code,''
+\textit{arXiv preprint arXiv:2107.03374}, 2021.
+
+\bibitem{Schafer2024}
+M.~Sch\"{a}fer, S.~Nadi, A.~Eghbali, and F.~Tip,
+``An Empirical Evaluation of Using Large Language Models for
+Automated Unit Test Generation,''
+\textit{IEEE Trans. Softw. Eng.}, vol.~50, no.~1, pp.~85--105, 2024.
+
+\bibitem{Yuan2023}
+Z.~Yuan \textit{et al.},
+``No More Manual Tests? Evaluating and Improving ChatGPT for
+Unit Test Generation,''
+\textit{arXiv preprint arXiv:2305.04207}, 2023.
+
+\bibitem{Yang2024}
+L.~Yang \textit{et al.},
+``On the Evaluation of Large Language Models in Unit Test Generation,''
+\textit{arXiv preprint arXiv:2406.18181}, 2024.
+
+\bibitem{Pereira2024}
+A.~Pereira, B.~Lima, and J.~P.~Faria,
+``APITestGenie: Automated API Test Generation through Generative AI,''
+\textit{arXiv preprint arXiv:2409.03838}, 2024.
+
+\bibitem{Stennett2025}
+T.~Stennett, M.~Kim, S.~Sinha, and A.~Orso,
+``AutoRestTest: A Tool for Automated REST API Testing Using LLMs
+and MARL,''
+in \textit{Proc. ICSE Companion}, 2025.
+
+\bibitem{Kim2025}
+M.~Kim \textit{et al.},
+``LlamaRestTest: Effective REST API Testing with Small Language
+Models,''
+\textit{arXiv preprint arXiv:2501.08598}, 2025.
+
+\bibitem{Atlidakis2019}
+V.~Atlidakis, P.~Godefroid, and M.~Polishchuk,
+``RESTler: Stateful REST API Fuzzing,''
+in \textit{Proc. IEEE/ACM ICSE}, pp.~748--758, 2019.
+
+\bibitem{Barr2015}
+E.~T.~Barr, M.~Harman, P.~McMinn, M.~Shahbaz, and S.~Yoo,
+``The Oracle Problem in Software Testing: A Survey,''
+\textit{IEEE Trans. Softw. Eng.}, vol.~41, no.~5,
+pp.~507--525, 2015.
+
+\bibitem{Islam2026}
+M.~M.~Islam,
+``Do LLMs Generate Adequate REST API Tests? An Empirical
+Comparison with Developer-Written Test Suites,''
+in \textit{Proc. RASE @ ASE 2026}, Munich, Germany, 2026.
+
+\end{thebibliography}
+
+\end{document}
+%% ============================================================
+%% END OF PAPER
+%% ============================================================

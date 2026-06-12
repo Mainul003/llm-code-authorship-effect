@@ -1,0 +1,32 @@
+{
+  "summary": {
+    "B": {
+      "F1": 1,
+      "F2": 0,
+      "F3": 0,
+      "other": 1
+    },
+    "C": {
+      "F1": 0,
+      "F2": 0,
+      "F3": 0,
+      "other": 0
+    }
+  },
+  "changed_tests": [
+    {
+      "api": "taskmanager",
+      "test": "POST /tasks - no body returns 400",
+      "category": "other",
+      "B": "FAIL",
+      "C": "pass"
+    },
+    {
+      "api": "taskmanager",
+      "test": "POST /users/login - no body returns 400",
+      "category": "F1",
+      "B": "FAIL",
+      "C": "pass"
+    }
+  ]
+}
